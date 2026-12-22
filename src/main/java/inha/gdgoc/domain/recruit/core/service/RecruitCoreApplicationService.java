@@ -19,6 +19,9 @@ import inha.gdgoc.domain.recruit.core.exception.RecruitCoreApplicationNotFoundEx
 import inha.gdgoc.domain.recruit.core.exception.RecruitCoreClosedException;
 import inha.gdgoc.domain.recruit.core.exception.RecruitCoreNotOpenException;
 import inha.gdgoc.domain.recruit.core.repository.RecruitCoreApplicationRepository;
+import inha.gdgoc.domain.resource.enums.S3KeyType;
+import inha.gdgoc.domain.resource.exception.ResourceErrorCode;
+import inha.gdgoc.domain.resource.exception.ResourceException;
 import inha.gdgoc.domain.resource.service.S3Service;
 import inha.gdgoc.domain.user.entity.User;
 import inha.gdgoc.domain.user.enums.UserRole;
@@ -131,7 +134,7 @@ public class RecruitCoreApplicationService {
     @Transactional(readOnly = true)
     public RecruitCoreApplicantDetailResponse getApplicantDetail(Long id) {
         RecruitCoreApplication app = getApplication(id);
-        return RecruitCoreApplicantDetailResponse.from(app, toS3FileUrls(app.getFileUrls()));
+        return RecruitCoreApplicantDetailResponse.from(app, toPrivateFileUrls(app.getFileUrls()));
     }
 
     @Transactional(readOnly = true)
@@ -174,6 +177,11 @@ public class RecruitCoreApplicationService {
         List<String> fileUrls = request.fileUrls() == null
             ? List.of()
             : List.copyOf(request.fileUrls());
+        // 응답에서 이 키를 서명해 주므로, 남의 키를 받으면 남의 지원서를 열어 주게 된다.
+        String ownPrefix = S3KeyType.recruitCore.prefixOf(userId);
+        if (!fileUrls.stream().allMatch(key -> key.startsWith(ownPrefix))) {
+            throw new ResourceException(ResourceErrorCode.INVALID_FILE_KEY);
+        }
         String cleanPhone = request.snapshot().phone().replaceAll("[^0-9]", "");
         RecruitCoreApplication application = RecruitCoreApplication.builder()
             .user(user)
@@ -219,23 +227,16 @@ public class RecruitCoreApplicationService {
             throw new BusinessException(GlobalErrorCode.FORBIDDEN_USER);
         }
         return RecruitCoreApplicantDetailResponse.from(
-            application, toS3FileUrls(application.getFileUrls()), privileged);
+            application, toPrivateFileUrls(application.getFileUrls()), privileged);
     }
 
-    private List<String> toS3FileUrls(List<String> fileKeys) {
+    private List<String> toPrivateFileUrls(List<String> fileKeys) {
         if (fileKeys == null || fileKeys.isEmpty()) {
             return List.of();
         }
         return fileKeys.stream()
-            .map(this::toS3FileUrl)
+            .map(s3Service::getPrivateFileUrl)
             .toList();
-    }
-
-    private String toS3FileUrl(String fileKey) {
-        if (fileKey.startsWith("http://") || fileKey.startsWith("https://")) {
-            return fileKey;
-        }
-        return s3Service.getS3FileUrl(fileKey);
     }
 
     private RecruitCoreApplication getApplication(Long id) {
