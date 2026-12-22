@@ -7,17 +7,22 @@ import inha.gdgoc.domain.recruit.member.entity.Answer;
 import inha.gdgoc.domain.recruit.member.enums.InputType;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 
 public record AnswerResponse(
         Long id,
         InputType inputType,
         Object responseValue
 ) {
-    public static AnswerResponse from(Answer answer, ObjectMapper om) {
+    public static AnswerResponse from(Answer answer, ObjectMapper om, UnaryOperator<String> fileUrlSigner) {
+        Object value = toFriendlyValue(answer.getResponseValue(), om);
+        if (answer.getInputType() == InputType.PROOF_FILE && value instanceof String file && !file.isBlank()) {
+            value = fileUrlSigner.apply(file);
+        }
         return new AnswerResponse(
                 answer.getId(),
                 answer.getInputType(),
-                toFriendlyValue(answer.getResponseValue(), om)
+                value
         );
     }
 

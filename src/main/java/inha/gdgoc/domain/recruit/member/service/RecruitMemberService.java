@@ -97,16 +97,15 @@ public class RecruitMemberService {
         if (file != null && !file.isEmpty()) {
             String key;
             try {
-                key = uploadProofFile(file);
+                key = uploadProofFile(userId, file);
             } catch (RuntimeException ex) {
                 log.warn("[recruit-member] 지원 실패(증빙 파일 업로드) - studentId={}, name={}, reason={}",
                         memberRequest.getStudentId(), memberRequest.getName(), ex.toString());
                 throw ex;
             }
-            String proofFileUrl = s3Service.getS3FileUrl(key);
-            answers.put("proofFileUrl", proofFileUrl);
+            answers.put("proofFileUrl", key);
         }
-        normalizeProofFileUrl(answers);
+        validateProofFileKey(answers, userId);
 
         AdmissionSemester semester = semesterCalculator.currentSemester();
         validateInhaEmail(memberRequest);
@@ -143,15 +142,18 @@ public class RecruitMemberService {
         return at < 0 ? "malformed" : email.substring(at).toLowerCase();
     }
 
-    private String uploadProofFile(MultipartFile file) {
+    private String uploadProofFile(Long userId, MultipartFile file) {
         try {
-            return s3Service.upload(0L, S3KeyType.recruitMember, file);
+            return s3Service.upload(userId, S3KeyType.recruitMember, file);
+        } catch (ResourceException e) {
+            throw e;
         } catch (Exception e) {
             throw new RuntimeException("증빙 파일 업로드 중 오류가 발생했습니다.", e);
         }
     }
 
     public PresignedUploadResponse createProofFilePresignedUpload(
+            Long userId,
             String fileName,
             String contentType,
             Long fileSize
@@ -161,10 +163,11 @@ public class RecruitMemberService {
         }
 
         S3Service.PresignedUpload presignedUpload = s3Service.createPresignedUpload(
-                0L,
+                userId,
                 S3KeyType.recruitMember,
                 fileName,
-                contentType
+                contentType,
+                fileSize
         );
         return new PresignedUploadResponse(presignedUpload.key(), presignedUpload.uploadUrl());
     }
@@ -262,7 +265,7 @@ public class RecruitMemberService {
         List<Answer> answers = answerRepository
                 .findByRecruitMemberAndSurveyType(member, SurveyType.RECRUIT);
 
-        return SpecifiedMemberResponse.from(member, answers, objectMapper);
+        return SpecifiedMemberResponse.from(member, answers, objectMapper, s3Service::getPrivateFileUrl);
     }
 
     /**
@@ -457,15 +460,16 @@ public class RecruitMemberService {
         return answers;
     }
 
-    private void normalizeProofFileUrl(Map<String, Object> answers) {
-        Object proofFileUrl = answers.get("proofFileUrl");
-        if (!(proofFileUrl instanceof String fileUrl) || fileUrl.isBlank()) {
+    /** 저장하는 값은 URL 이 아니라 S3 키다. 응답에서 서명해 주므로 본인이 올린 키만 받는다. */
+    private void validateProofFileKey(Map<String, Object> answers, Long userId) {
+        Object proofFile = answers.get("proofFileUrl");
+        if (proofFile == null || (proofFile instanceof String blank && blank.isBlank())) {
             return;
         }
-        if (fileUrl.startsWith("http://") || fileUrl.startsWith("https://")) {
-            return;
+        if (!(proofFile instanceof String key)
+                || !key.startsWith(S3KeyType.recruitMember.prefixOf(userId))) {
+            throw new ResourceException(ResourceErrorCode.INVALID_FILE_KEY);
         }
-        answers.put("proofFileUrl", s3Service.getS3FileUrl(fileUrl));
     }
 
 }

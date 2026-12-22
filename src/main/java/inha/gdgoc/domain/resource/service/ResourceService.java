@@ -52,7 +52,8 @@ public class ResourceService {
             userId,
             request.s3key(),
             request.fileName(),
-            request.contentType()
+            request.contentType(),
+            request.fileSize()
         );
         return new PresignedUploadResponse(presignedUpload.key(), presignedUpload.uploadUrl());
     }

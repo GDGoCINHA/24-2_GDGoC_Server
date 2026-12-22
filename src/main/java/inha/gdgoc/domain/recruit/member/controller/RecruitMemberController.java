@@ -134,10 +134,12 @@ public class RecruitMemberController {
     @PreAuthorize("isAuthenticated()")
     @PostMapping("/apply/proof-file/presigned-upload")
     public ResponseEntity<ApiResponse<PresignedUploadResponse, Void>> createProofFilePresignedUpload(
+            @AuthenticationPrincipal CustomUserDetails me,
             @Valid @RequestBody ProofFilePresignedUploadRequest request
     ) {
         recruitMemberPeriodService.validateOpen();
         PresignedUploadResponse response = recruitMemberService.createProofFilePresignedUpload(
+                me.getUserId(),
                 request.fileName(),
                 request.contentType(),
                 request.fileSize()

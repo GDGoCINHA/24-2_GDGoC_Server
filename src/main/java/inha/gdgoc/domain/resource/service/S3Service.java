@@ -3,6 +3,8 @@ package inha.gdgoc.domain.resource.service;
 import inha.gdgoc.domain.resource.enums.S3KeyType;
 import inha.gdgoc.global.config.s3.S3Properties;
 import java.io.IOException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -10,12 +12,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetUrlRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
@@ -23,11 +27,15 @@ import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignReques
 @RequiredArgsConstructor
 public class S3Service {
 
+    private static final Duration PRIVATE_URL_TTL = Duration.ofMinutes(10);
+
     private final S3Client s3Client;
     private final S3Presigner s3Presigner;
     private final S3Properties s3Properties;
 
     public String upload(Long userId, S3KeyType s3key, MultipartFile file) throws IOException {
+        UploadFilePolicy.validateType(s3key, file.getOriginalFilename(), file.getContentType());
+        UploadFilePolicy.validateContent(file);
         String key = buildKey(userId, s3key, file.getOriginalFilename());
 
         PutObjectRequest putReq = PutObjectRequest.builder()
@@ -44,8 +52,10 @@ public class S3Service {
         Long userId,
         S3KeyType s3key,
         String originalFileName,
-        String contentType
+        String contentType,
+        long fileSize
     ) {
+        UploadFilePolicy.validateType(s3key, originalFileName, contentType);
         String safeContentType = contentType == null || contentType.isBlank()
             ? "application/octet-stream"
             : contentType;
@@ -54,6 +64,8 @@ public class S3Service {
             .bucket(s3Properties.getBucket())
             .key(key)
             .contentType(safeContentType)
+            // 크기까지 서명해야 신고한 크기와 다른 파일을 S3 가 거절한다.
+            .contentLength(fileSize)
             .build();
         PutObjectPresignRequest presignReq = PutObjectPresignRequest.builder()
             .signatureDuration(Duration.ofMinutes(5))
@@ -67,6 +79,32 @@ public class S3Service {
         return s3Client.utilities()
             .getUrl(GetUrlRequest.builder().bucket(s3Properties.getBucket()).key(key).build())
             .toExternalForm();
+    }
+
+    /**
+     * 개인정보가 담긴 파일(지원서·증빙)을 여는 짧은 서명 URL. 만료되므로 저장하지 말고 응답을 만들 때마다 부른다.
+     *
+     * @param stored S3 키, 또는 과거 데이터처럼 전체 URL. 우리 버킷이 아닌 URL 은 그대로 돌려준다
+     */
+    public String getPrivateFileUrl(String stored) {
+        String key = stored;
+        if (stored.startsWith("http://") || stored.startsWith("https://")) {
+            String bucketUrl = getS3FileUrl("_").replaceAll("_$", "");
+            if (!stored.startsWith(bucketUrl)) {
+                return stored;
+            }
+            key = URLDecoder.decode(
+                stored.substring(bucketUrl.length()).replace("+", "%2B"), StandardCharsets.UTF_8);
+        }
+        GetObjectRequest getReq = GetObjectRequest.builder()
+            .bucket(s3Properties.getBucket())
+            .key(key)
+            .responseContentDisposition("attachment")
+            .build();
+        return s3Presigner.presignGetObject(GetObjectPresignRequest.builder()
+            .signatureDuration(PRIVATE_URL_TTL)
+            .getObjectRequest(getReq)
+            .build()).url().toExternalForm();
     }
 
     /**
@@ -91,7 +129,7 @@ public class S3Service {
             ? "file"
             : originalFileName.replaceAll("[\\\\/]", "_");
         String fileName = UUID.randomUUID() + "-" + safeFileName;
-        return "user/%d/%s/%s".formatted(userId, s3key.getValue(), fileName);
+        return s3key.prefixOf(userId) + fileName;
     }
 
     public record PresignedUpload(String key, String uploadUrl) {

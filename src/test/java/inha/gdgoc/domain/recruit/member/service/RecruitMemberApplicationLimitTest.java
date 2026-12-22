@@ -2,7 +2,9 @@ package inha.gdgoc.domain.recruit.member.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.when;
 
+import inha.gdgoc.domain.recruit.member.dto.response.AnswerResponse;
 import inha.gdgoc.domain.recruit.member.dto.response.SpecifiedMemberResponse;
 import inha.gdgoc.domain.recruit.member.entity.RecruitMember;
 import inha.gdgoc.domain.recruit.member.enums.AdmissionSemester;
@@ -11,6 +13,9 @@ import inha.gdgoc.domain.recruit.member.enums.Gender;
 import inha.gdgoc.domain.recruit.member.exception.RecruitMemberErrorCode;
 import inha.gdgoc.domain.recruit.member.exception.RecruitMemberException;
 import inha.gdgoc.domain.recruit.member.repository.RecruitMemberRepository;
+import inha.gdgoc.domain.resource.enums.S3KeyType;
+import inha.gdgoc.domain.resource.exception.ResourceException;
+import inha.gdgoc.domain.resource.service.S3Service;
 import inha.gdgoc.domain.user.entity.User;
 import inha.gdgoc.domain.user.enums.UserRole;
 import inha.gdgoc.domain.user.repository.UserRepository;
@@ -24,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -45,6 +51,9 @@ class RecruitMemberApplicationLimitTest {
 
     /** 실행 시점이 언제든 반드시 과거인 학기. enum 의 첫 상수라 현재 학기가 될 일이 없다. */
     private static final AdmissionSemester PAST_SEMESTER = AdmissionSemester.Y21_2;
+
+    @MockitoBean
+    private S3Service s3Service;
 
     @Autowired
     private RecruitMemberService recruitMemberService;
@@ -88,6 +97,42 @@ class RecruitMemberApplicationLimitTest {
         assertThat(saved.getStudentId()).isEqualTo("12200001");
         assertThat(saved.getPhoneNumber()).isEqualTo("01000000001");
         assertThat(saved.getEmail()).isEqualTo("hong@inha.edu");
+    }
+
+    // 증빙(군휴학 서류)은 응답에서 서명해 열어 준다. 남의 키나 외부 주소를 받으면 안 된다.
+    @Test
+    void 본인이_올리지_않은_증빙_파일은_거절한다() {
+        User account = userRepository.save(user("hong@inha.edu"));
+
+        for (String file : List.of(
+                S3KeyType.recruitMember.prefixOf(account.getId() + 1) + "uuid-a.pdf",
+                S3KeyType.recruitCore.prefixOf(account.getId()) + "uuid-a.pdf",
+                "https://evil.example.com/a.pdf")) {
+            assertThatThrownBy(() -> applyWithProof(account, file)).isInstanceOf(ResourceException.class);
+        }
+        assertThat(recruitMemberRepository.count()).isZero();
+    }
+
+    @Test
+    void 증빙_파일은_만료되는_서명_URL로만_내려준다() {
+        User account = userRepository.save(user("hong@inha.edu"));
+        String key = S3KeyType.recruitMember.prefixOf(account.getId()) + "uuid-a.pdf";
+        when(s3Service.getPrivateFileUrl(key)).thenReturn("https://signed");
+
+        applyWithProof(account, key);
+
+        assertThat(recruitMemberService.findMyApplication(account.getId()).answers().answers())
+            .extracting(AnswerResponse::responseValue)
+            .contains("https://signed")
+            .doesNotContain(key);
+    }
+
+    private void applyWithProof(User account, String proofFile) {
+        Map<String, Object> payload = new HashMap<>(payload("12200001", "01000000001", "hong@inha.edu"));
+        Map<String, Object> answers = new HashMap<>();
+        answers.put("proofFileUrl", proofFile);
+        payload.put("answers", answers);
+        recruitMemberService.addRecruitMember(payload, null, account.getId());
     }
 
     // 이메일은 대소문자를 가리지 않는다. Hong@ 으로 다시 내는 우회를 막는다.

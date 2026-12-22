@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import inha.gdgoc.domain.admin.recruit.core.dto.request.RecruitCoreApplicationAcceptRequest;
@@ -53,24 +52,11 @@ class RecruitCoreAdminServiceTest {
         String url = "https://bucket.s3.ap-northeast-2.amazonaws.com/" + key;
         RecruitCoreApplication application = createApplication(300L, createUser(1L), List.of(key));
         when(repository.findById(300L)).thenReturn(Optional.of(application));
-        when(s3Service.getS3FileUrl(key)).thenReturn(url);
+        when(s3Service.getPrivateFileUrl(key)).thenReturn(url);
 
         RecruitCoreApplicantDetailResponse response = adminService.getApplicationDetail(300L);
 
         assertThat(response.fileUrls()).containsExactly(url);
-    }
-
-    // 이미 완전한 URL 로 저장된 과거 데이터는 다시 감싸지 않는다.
-    @Test
-    void getApplicationDetail_keepsAbsoluteUrlAsIs() {
-        String url = "https://cdn.example.com/legacy.pdf";
-        RecruitCoreApplication application = createApplication(301L, createUser(1L), List.of(url));
-        when(repository.findById(301L)).thenReturn(Optional.of(application));
-
-        RecruitCoreApplicantDetailResponse response = adminService.getApplicationDetail(301L);
-
-        assertThat(response.fileUrls()).containsExactly(url);
-        verifyNoInteractions(s3Service);
     }
 
     @Test

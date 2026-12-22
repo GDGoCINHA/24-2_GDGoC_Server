@@ -5,6 +5,7 @@ import inha.gdgoc.domain.recruit.member.entity.Answer;
 import inha.gdgoc.domain.recruit.member.entity.RecruitMember;
 import inha.gdgoc.domain.recruit.member.enums.AdmissionSemester;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import java.time.Instant;
 
 public record SpecifiedMemberResponse(
@@ -27,7 +28,8 @@ public record SpecifiedMemberResponse(
     public static SpecifiedMemberResponse from(
             RecruitMember member,
             List<Answer> answers,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            UnaryOperator<String> fileUrlSigner
     ) {
         return new SpecifiedMemberResponse(
                 member.getId(),
@@ -43,7 +45,7 @@ public record SpecifiedMemberResponse(
                 Boolean.TRUE.equals(member.getIsPayed()),
                 member.getCreatedAt(),
                 member.getUpdatedAt(),
-                AnswersResponse.from(answers, objectMapper)
+                AnswersResponse.from(answers, objectMapper, fileUrlSigner)
         );
     }
 }
