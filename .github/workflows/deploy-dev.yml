@@ -33,7 +33,7 @@ jobs:
           DOCKER_HUB_USERNAME=${{ secrets.DOCKER_HUB_USERNAME }}
           DB_HOST=${{ secrets.DB_HOST }}
           DB_PORT=${{ secrets.DB_PORT }}
-          DB_NAME_DEV=${{ secrets.DB_NAME_DEV }}
+          DB_DEV_NAME=${{ secrets.DB_DEV_NAME }}
           DB_USERNAME=${{ secrets.DB_DEV_USERNAME }}
           DB_PASSWORD=${{ secrets.DB_DEV_PASSWORD }}
           REDIS_HOST=${{ secrets.REDIS_HOST || 'localhost' }}
