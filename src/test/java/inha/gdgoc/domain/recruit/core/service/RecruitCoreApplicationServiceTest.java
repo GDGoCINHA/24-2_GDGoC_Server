@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -23,6 +24,7 @@ import inha.gdgoc.domain.recruit.core.exception.RecruitCoreClosedException;
 import inha.gdgoc.domain.recruit.core.exception.RecruitCoreNotOpenException;
 import inha.gdgoc.domain.recruit.core.repository.RecruitCoreApplicationRepository;
 import inha.gdgoc.domain.recruit.core.enums.RecruitCoreResultStatus;
+import inha.gdgoc.domain.resource.exception.ResourceException;
 import inha.gdgoc.domain.resource.service.S3Service;
 import inha.gdgoc.domain.user.entity.User;
 import inha.gdgoc.domain.user.enums.UserRole;
@@ -138,7 +140,17 @@ class RecruitCoreApplicationServiceTest {
         assertThat(toSave.getUser()).isEqualTo(user);
         assertThat(toSave.getSession()).isEqualTo(SESSION);
         assertThat(toSave.getTeam()).isEqualTo("TECH");
-        assertThat(toSave.getFileUrls()).containsExactly("https://file");
+        assertThat(toSave.getFileUrls()).containsExactly("user/1/recruit/core/uuid-resume.pdf");
+    }
+
+    @Test
+    void submit_rejectsFileKeyOfAnotherUser() {
+        when(repository.findByUserIdAndSession(2L, SESSION)).thenReturn(Optional.empty());
+        when(userRepository.findById(2L)).thenReturn(Optional.of(createUser(2L)));
+
+        assertThatThrownBy(() -> service.submit(2L, sampleRequest()))
+            .isInstanceOf(ResourceException.class);
+        verify(repository, never()).save(any());
     }
 
     @Test
@@ -321,7 +333,7 @@ class RecruitCoreApplicationServiceTest {
             "wish",
             "strengths",
             "pledge",
-            List.of("https://file"));
+            List.of("user/1/recruit/core/uuid-resume.pdf"));
     }
 
     private User createUser(Long id) {

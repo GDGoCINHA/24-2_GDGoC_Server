@@ -52,23 +52,16 @@ public class RecruitCoreAdminService {
     @Transactional(readOnly = true)
     public RecruitCoreApplicantDetailResponse getApplicationDetail(Long applicationId) {
         RecruitCoreApplication application = getApplication(applicationId);
-        return RecruitCoreApplicantDetailResponse.from(application, toS3FileUrls(application.getFileUrls()));
+        return RecruitCoreApplicantDetailResponse.from(application, toPrivateFileUrls(application.getFileUrls()));
     }
 
-    private List<String> toS3FileUrls(List<String> fileKeys) {
+    private List<String> toPrivateFileUrls(List<String> fileKeys) {
         if (fileKeys == null || fileKeys.isEmpty()) {
             return List.of();
         }
         return fileKeys.stream()
-            .map(this::toS3FileUrl)
+            .map(s3Service::getPrivateFileUrl)
             .toList();
-    }
-
-    private String toS3FileUrl(String fileKey) {
-        if (fileKey.startsWith("http://") || fileKey.startsWith("https://")) {
-            return fileKey;
-        }
-        return s3Service.getS3FileUrl(fileKey);
     }
 
     @Transactional

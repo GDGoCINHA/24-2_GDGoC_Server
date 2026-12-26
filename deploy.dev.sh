@@ -19,14 +19,14 @@ if ! [ -x "$(command -v docker-compose)" ]; then
   echo "Docker Compose 설치 완료"
 fi
 
-# 기존 컨테이너 중지 및 삭제
-docker-compose -f docker-compose-dev.yml down
-
 # 최신 이미지 가져오기
 # shellcheck disable=SC2046
 export $(grep -v '^#' .env | xargs)
 # shellcheck disable=SC2086
-docker pull ${DOCKER_HUB_USERNAME}/gdgoc-be-app-dev:latest
+docker pull ${DOCKER_HUB_USERNAME}/gdgoc-be-app-dev:latest || exit 1
+
+# 이미지를 받은 뒤에 기존 컨테이너를 내린다. 받기에 실패하면 기존 앱이 그대로 유지된다.
+docker-compose -f docker-compose-dev.yml down
 
 # 컨테이너 실행
 docker-compose -f docker-compose-dev.yml --env-file .env up -d

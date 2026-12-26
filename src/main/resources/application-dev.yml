@@ -4,9 +4,6 @@ server:
 spring:
   cloud:
     aws:
-      credentials:
-        access-key: ${AWS_ACCESS_KEY_ID}
-        secret-key: ${AWS_SECRET_ACCESS_KEY}
       region:
         static: ${AWS_REGION}
   config:
@@ -100,5 +97,5 @@ jwt:
 
 logging:
   level:
-    org.hibernate.SQL: debug
+    org.hibernate.SQL: warn
     org.hibernate.type: off

@@ -23,4 +23,9 @@ public enum S3KeyType {
     S3KeyType(String value) {
         this.value = value;
     }
+
+    /** 이 용도로 해당 사용자가 올린 객체의 키가 시작하는 경로. */
+    public String prefixOf(Long userId) {
+        return "user/%d/%s/".formatted(userId, value);
+    }
 }
